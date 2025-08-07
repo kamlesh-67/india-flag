@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Indian Flag</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #424444 0%, #2d4147 100%);
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        
+        .container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 15px;
+            backdrop-filter: blur(8px);
+        }
+        
+        h1 {
+            color: #FF6B35;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            font-size: 24px;
+        }
+        
+        canvas {
+            border: 3px solid #8B4513;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #424444 0%, #2d4147 100%);
+        }
+        
+        .info {
+            margin-top: 15px;
+            color: #333;
+            font-size: 14px;
+            max-width: 600px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <canvas id="flagCanvas" width="900" height="600"></canvas>
+    </div>
+
+    <script>
+        class Particle {
+            constructor(x, y, pinned = false) {
+                this.x = x;
+                this.y = y;
+                this.oldX = x;
+                this.oldY = y;
+                this.pinned = pinned;
+                this.mass = 1.0;
+                this.damping = 0.008;
+                this.windResistance = Math.random() * 0.5 + 0.5;
+            }
+            
+            update() {
+                if (this.pinned) return;
+                
+                const velocityX = (this.x - this.oldX) * (1 - this.damping);
+                const velocityY = (this.y - this.oldY) * (1 - this.damping);
+                
+                this.oldX = this.x;
+                this.oldY = this.y;
+                
+                this.x += velocityX;
+                this.y += velocityY;
+                
+                // Fixed gravity
+                this.y += 0.25;
+            }
+            
+            constrainTo(point, distance) {
+                const dx = point.x - this.x;
+                const dy = point.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > 0) {
+                    const difference = distance - dist;
+                    const percent = difference / dist / 2;
+                    const offsetX = dx * percent;
+                    const offsetY = dy * percent;
+                    
+                    if (!this.pinned) {
+                        this.x += offsetX;
+                        this.y += offsetY;
+                    }
+                    if (!point.pinned) {
+                        point.x -= offsetX;
+                        point.y -= offsetY;
+                    }
+                }
+            }
+        }
+        
+        class Constraint {
+            constructor(p1, p2, restLength) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.restLength = restLength || this.distance();
+                this.stiffness = 0.85;
+                this.tearThreshold = this.restLength * 3;
+            }
+            
+            distance() {
+                const dx = this.p1.x - this.p2.x;
+                const dy = this.p1.y - this.p2.y;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+            
+            satisfy() {
+                const dx = this.p2.x - this.p1.x;
+                const dy = this.p2.y - this.p1.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > 0 && dist < this.tearThreshold) {
+                    const difference = this.restLength - dist;
+                    const percent = difference / dist / 2 * this.stiffness;
+                    const offsetX = dx * percent;
+                    const offsetY = dy * percent;
+                    
+                    if (!this.p1.pinned) {
+                        this.p1.x -= offsetX;
+                        this.p1.y -= offsetY;
+                    }
+                    if (!this.p2.pinned) {
+                        this.p2.x += offsetX;
+                        this.p2.y += offsetY;
+                    }
+                }
+            }
+        }
+        
+        class AirParticle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 6;
+                this.vy = (Math.random() - 0.5) * 3;
+                this.life = Math.random() * 120 + 80;
+                this.maxLife = this.life;
+                this.size = Math.random() * 4 + 1;
+                this.turbulence = Math.random() * 0.3 + 0.1;
+            }
+            
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+                
+                // Limited wind turbulence for air particles
+                this.vx += (Math.random() - 0.5) * this.turbulence;
+                this.vy += (Math.random() - 0.5) * this.turbulence * 0.6;
+                
+                // Apply velocity limits to air particles too
+                const maxAirVelocity = 8;
+                const airMagnitude = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (airMagnitude > maxAirVelocity) {
+                    const scale = maxAirVelocity / airMagnitude;
+                    this.vx *= scale;
+                    this.vy *= scale;
+                }
+                
+                this.vx *= 0.998;
+                this.vy *= 0.998;
+                
+                this.alpha = this.life / this.maxLife;
+            }
+            
+            draw(ctx) {
+                if (this.life <= 0) return;
+                
+                ctx.save();
+                ctx.globalAlpha = this.alpha * 0.4;
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                gradient.addColorStop(0, '#ffffff');
+                gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        class LimitedRandomWindSystem {
+            constructor() {
+                this.time = 0;
+                
+                // CONTROLLED WIND PARAMETERS - Much more conservative
+                this.baseWindStrength = 3;        // Reduced from 4
+                this.maxWindStrength = 7;         // Reduced from 12
+                this.currentWindStrength = this.baseWindStrength;
+                
+                // Wind force limits
+                this.maxWindForce = 8;            // Maximum total wind force magnitude
+                this.maxGustForce = 6;            // Maximum gust force magnitude
+                
+                // Reduced gust system
+                this.gustProbability = 0.015;     // Reduced from 0.025
+                this.gustStrength = 0;
+                this.gustDuration = 0;
+                this.gustDecay = 0.94;            // Faster decay
+                
+                // Wind direction changes
+                this.windDirection = 0;
+                this.targetWindDirection = 0;
+                this.directionChangeRate = 0.015;  // Slower direction changes
+                
+                // Reduced micro-turbulence
+                this.microTurbulencePoints = [];
+                this.initializeMicroTurbulence();
+                
+                // Reduced pressure waves
+                this.pressureWaves = [];
+                this.initializePressureWaves();
+            }
+            
+            initializeMicroTurbulence() {
+                // Reduced from 150 to 80 turbulence points
+                for (let i = 0; i < 80; i++) {
+                    this.microTurbulencePoints.push({
+                        x: Math.random() * 900,
+                        y: Math.random() * 600,
+                        strength: Math.random() * 2 - 1,        // Reduced from 3
+                        radius: Math.random() * 60 + 25,        // Slightly smaller radius
+                        phase: Math.random() * Math.PI * 2,
+                        frequency: Math.random() * 0.03 + 0.008, // Slower frequency
+                        drift: {
+                            x: (Math.random() - 0.5) * 0.3,    // Slower drift
+                            y: (Math.random() - 0.5) * 0.2
+                        }
+                    });
+                }
+            }
+            
+            initializePressureWaves() {
+                // Reduced from 8 to 5 pressure waves
+                for (let i = 0; i < 5; i++) {
+                    this.pressureWaves.push({
+                        x: Math.random() * 900,
+                        y: Math.random() * 600,
+                        amplitude: Math.random() * 1.5 + 0.3,   // Reduced amplitude
+                        wavelength: Math.random() * 180 + 120,
+                        speed: Math.random() * 1.5 + 0.8,       // Slower speed
+                        direction: Math.random() * Math.PI * 2
+                    });
+                }
+            }
+            
+            // WIND LIMITING FUNCTION - Key addition
+            limitWindForce(windX, windY) {
+                const magnitude = Math.sqrt(windX * windX + windY * windY);
+                if (magnitude > this.maxWindForce) {
+                    const scale = this.maxWindForce / magnitude;
+                    return {
+                        x: windX * scale,
+                        y: windY * scale
+                    };
+                }
+                return { x: windX, y: windY };
+            }
+            
+            update() {
+                this.time += 0.025;
+                
+                // More controlled wind strength variations
+                this.currentWindStrength += (Math.random() - 0.5) * 0.2; // Reduced from 0.3
+                this.currentWindStrength = Math.max(
+                    this.baseWindStrength * 0.6, 
+                    Math.min(this.maxWindStrength, this.currentWindStrength)
+                );
+                
+                // Gentler wind direction changes
+                if (Math.random() < 0.008) { // Reduced from 0.01
+                    this.targetWindDirection = (Math.random() - 0.5) * 0.6; // Reduced from 0.8
+                }
+                this.windDirection += (this.targetWindDirection - this.windDirection) * this.directionChangeRate;
+                
+                // Limited gust system
+                if (Math.random() < this.gustProbability) {
+                    this.gustStrength = Math.random() * 4 + 2; // Reduced from 8+4
+                    this.gustDuration = Math.random() * 40 + 20; // Reduced duration
+                }
+                
+                if (this.gustDuration > 0) {
+                    this.gustDuration--;
+                    this.gustStrength *= this.gustDecay;
+                } else {
+                    this.gustStrength = 0;
+                }
+                
+                // Update micro-turbulence with limits
+                this.microTurbulencePoints.forEach(point => {
+                    point.phase += point.frequency;
+                    point.strength = Math.sin(point.phase) * 1.5 + Math.cos(point.phase * 1.7) * 0.8; // Reduced strength
+                    
+                    point.x += point.drift.x;
+                    point.y += point.drift.y;
+                    
+                    if (point.x < 0) point.x = 900;
+                    if (point.x > 900) point.x = 0;
+                    if (point.y < 0) point.y = 600;
+                    if (point.y > 600) point.y = 0;
+                });
+                
+                // Update pressure waves
+                this.pressureWaves.forEach(wave => {
+                    wave.x += Math.cos(wave.direction) * wave.speed;
+                    wave.y += Math.sin(wave.direction) * wave.speed;
+                    
+                    if (Math.random() < 0.003) { // Reduced from 0.005
+                        wave.direction += (Math.random() - 0.5) * 0.3; // Reduced from 0.5
+                    }
+                    
+                    if (wave.x < -100) wave.x = 1000;
+                    if (wave.x > 1000) wave.x = -100;
+                    if (wave.y < -100) wave.y = 700;
+                    if (wave.y > 700) wave.y = -100;
+                });
+            }
+            
+            getLimitedRandomWindForce(x, y) {
+                // Base wind with controlled variations
+                const baseWindX = this.currentWindStrength * Math.cos(this.windDirection);
+                const baseWindY = this.currentWindStrength * Math.sin(this.windDirection) * 0.25; // Reduced from 0.3
+                
+                const positionFactorX = 0.8 + (x / 900) * 0.4; // Reduced variation
+                const heightFactor = 1.1 - (y / 600) * 0.3;   // Reduced variation
+                
+                // Limited gust effects
+                const gustAngle = this.windDirection + (Math.random() - 0.5) * 0.6; // Reduced from 0.8
+                let gustX = this.gustStrength * Math.cos(gustAngle);
+                let gustY = this.gustStrength * Math.sin(gustAngle) * 0.3; // Reduced from 0.4
+                
+                // Apply gust limiting
+                const gustMagnitude = Math.sqrt(gustX * gustX + gustY * gustY);
+                if (gustMagnitude > this.maxGustForce) {
+                    const gustScale = this.maxGustForce / gustMagnitude;
+                    gustX *= gustScale;
+                    gustY *= gustScale;
+                }
+                
+                // Controlled micro-turbulence
+                let microX = 0, microY = 0;
+                this.microTurbulencePoints.forEach(turbulence => {
+                    const dx = x - turbulence.x;
+                    const dy = y - turbulence.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < turbulence.radius) {
+                        const influence = Math.pow(1 - distance / turbulence.radius, 1.5); // Gentler falloff
+                        const angle = Math.atan2(dy, dx) + turbulence.phase;
+                        microX += Math.cos(angle) * turbulence.strength * influence * 0.7; // Reduced impact
+                        microY += Math.sin(angle) * turbulence.strength * influence * 0.4; // Reduced impact
+                    }
+                });
+                
+                // Controlled pressure wave effects
+                let pressureX = 0, pressureY = 0;
+                this.pressureWaves.forEach(wave => {
+                    const dx = x - wave.x;
+                    const dy = y - wave.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const waveValue = Math.sin(distance / wave.wavelength * Math.PI * 2 + this.time * 2.5);
+                    
+                    pressureX += waveValue * wave.amplitude * Math.cos(wave.direction) * 0.8; // Reduced impact
+                    pressureY += waveValue * wave.amplitude * Math.sin(wave.direction) * 0.8;
+                });
+                
+                // Reduced random noise
+                const noiseX = (Math.random() - 0.5) * 1.5; // Reduced from 2.5
+                const noiseY = (Math.random() - 0.5) * 1.0; // Reduced from 1.8
+                
+                // Gentler temporal variations
+                const temporalX = Math.sin(this.time * 2.0 + x * 0.008) * 1.0; // Reduced
+                const temporalY = Math.cos(this.time * 1.5 + y * 0.006) * 0.8; // Reduced
+                
+                // Combine all forces
+                let totalWindX = (baseWindX + gustX + microX + pressureX + noiseX + temporalX) * positionFactorX * heightFactor;
+                let totalWindY = (baseWindY + gustY + microY + pressureY + noiseY + temporalY) * heightFactor;
+                
+                // APPLY WIND LIMITING - This is the key fix
+                const limitedWind = this.limitWindForce(totalWindX, totalWindY);
+                
+                return limitedWind;
+            }
+        }
+        
+        class FlagSimulationLimitedWind {
+            constructor(canvasId) {
+                this.canvas = document.getElementById(canvasId);
+                this.ctx = this.canvas.getContext('2d');
+                this.width = this.canvas.width;
+                this.height = this.canvas.height;
+                
+                this.flagStartX = 100;
+                this.flagStartY = 120;
+                this.flagWidth = 400;
+                this.flagHeight = 266;
+                this.resolution = 60;
+                this.spacing = this.flagWidth / this.resolution;
+                
+                this.particles = [];
+                this.constraints = [];
+                this.airParticles = [];
+                this.windSystem = new LimitedRandomWindSystem();
+                
+                this.initializeCloth();
+                this.animate();
+            }
+            
+            initializeCloth() {
+                // Create particle grid
+                for (let y = 0; y <= this.resolution; y++) {
+                    this.particles[y] = [];
+                    for (let x = 0; x <= this.resolution; x++) {
+                        const posX = this.flagStartX + (x * this.spacing);
+                        const posY = this.flagStartY + (y * this.spacing * this.flagHeight / this.flagWidth);
+                        const pinned = x === 0;
+                        
+                        this.particles[y][x] = new Particle(posX, posY, pinned);
+                    }
+                }
+                
+                // Create constraints (same as before)
+                for (let y = 0; y <= this.resolution; y++) {
+                    for (let x = 0; x <= this.resolution; x++) {
+                        const particle = this.particles[y][x];
+                        
+                        if (x < this.resolution) {
+                            const rightParticle = this.particles[y][x + 1];
+                            this.constraints.push(new Constraint(particle, rightParticle));
+                        }
+                        
+                        if (y < this.resolution) {
+                            const downParticle = this.particles[y + 1][x];
+                            this.constraints.push(new Constraint(particle, downParticle));
+                        }
+                        
+                        if (x < this.resolution && y < this.resolution) {
+                            const diagParticle = this.particles[y + 1][x + 1];
+                            const constraint = new Constraint(particle, diagParticle);
+                            constraint.stiffness = 0.7;
+                            this.constraints.push(constraint);
+                        }
+                        
+                        if (x > 0 && y < this.resolution) {
+                            const antiDiagParticle = this.particles[y + 1][x - 1];
+                            const constraint = new Constraint(particle, antiDiagParticle);
+                            constraint.stiffness = 0.7;
+                            this.constraints.push(constraint);
+                        }
+                    }
+                }
+                
+                // Bend constraints
+                for (let y = 0; y <= this.resolution; y++) {
+                    for (let x = 0; x <= this.resolution - 2; x++) {
+                        const p1 = this.particles[y][x];
+                        const p2 = this.particles[y][x + 2];
+                        const constraint = new Constraint(p1, p2);
+                        constraint.stiffness = 0.25;
+                        this.constraints.push(constraint);
+                    }
+                }
+                
+                for (let y = 0; y <= this.resolution - 2; y++) {
+                    for (let x = 0; x <= this.resolution; x++) {
+                        const p1 = this.particles[y][x];
+                        const p2 = this.particles[y + 2][x];
+                        const constraint = new Constraint(p1, p2);
+                        constraint.stiffness = 0.25;
+                        this.constraints.push(constraint);
+                    }
+                }
+            }
+            
+            applyLimitedWind() {
+                this.windSystem.update();
+                
+                for (let y = 0; y <= this.resolution; y++) {
+                    for (let x = 0; x <= this.resolution; x++) {
+                        const particle = this.particles[y][x];
+                        if (!particle.pinned) {
+                            const windForce = this.windSystem.getLimitedRandomWindForce(particle.x, particle.y);
+                            
+                            // Apply wind force with reduced intensity multipliers
+                            particle.x += windForce.x * 0.08 * particle.windResistance; // Reduced from 0.1
+                            particle.y += windForce.y * 0.05 * particle.windResistance; // Reduced from 0.07
+                        }
+                    }
+                }
+            }
+            
+            updateAirParticles() {
+                if (Math.random() < 0.3) { // Reduced from 0.5
+                    this.airParticles.push(new AirParticle(
+                        Math.random() * this.width,
+                        Math.random() * this.height
+                    ));
+                }
+                
+                this.airParticles = this.airParticles.filter(particle => {
+                    particle.update();
+                    return particle.life > 0;
+                });
+                
+                if (this.airParticles.length > 150) { // Reduced from 250
+                    this.airParticles = this.airParticles.slice(-150);
+                }
+            }
+            
+            simulate() {
+                this.applyLimitedWind();
+                
+                for (let y = 0; y <= this.resolution; y++) {
+                    for (let x = 0; x <= this.resolution; x++) {
+                        this.particles[y][x].update();
+                    }
+                }
+                
+                // Increased constraint satisfaction for better stability
+                for (let i = 0; i < 5; i++) { // Increased from 4
+                    for (const constraint of this.constraints) {
+                        constraint.satisfy();
+                    }
+                }
+                
+                this.updateAirParticles();
+            }
+            
+            render() {
+                // Dynamic sky
+                const time = Date.now() * 0.0001;
+                const skyR = Math.floor(135 + Math.sin(time) * 20);
+                const skyG = Math.floor(206 + Math.cos(time * 1.3) * 15);
+                const skyB = Math.floor(235 + Math.sin(time * 0.7) * 10);
+                
+                const gradient = this.ctx.createLinearGradient(0, 0, 0, this.height);
+                gradient.addColorStop(0, `rgb(${skyR}, ${skyG}, ${skyB})`);
+                gradient.addColorStop(1, '#E0F6FF');
+                this.ctx.fillStyle = gradient;
+                this.ctx.fillRect(0, 0, this.width, this.height);
+                
+                // Draw air particles
+                for (const particle of this.airParticles) {
+                    particle.draw(this.ctx);
+                }
+                
+                // Draw flag pole
+                const poleGradient = this.ctx.createLinearGradient(80, 0, 95, 0);
+                poleGradient.addColorStop(0, '#8B4513');
+                poleGradient.addColorStop(0.3, '#A0522D');
+                poleGradient.addColorStop(0.7, '#8B4513');
+                poleGradient.addColorStop(1, '#654321');
+                this.ctx.fillStyle = poleGradient;
+                this.ctx.fillRect(80, 50, 15, 500);
+                
+                this.ctx.fillStyle = '#D2B48C';
+                this.ctx.fillRect(82, 50, 2, 500);
+                
+                // Draw rope
+                this.ctx.strokeStyle = '#444';
+                this.ctx.lineWidth = 2;
+                this.ctx.beginPath();
+                this.ctx.moveTo(95, 60);
+                this.ctx.lineTo(this.particles[0][0].x, this.particles[0][0].y);
+                this.ctx.stroke();
+                
+                this.drawFlagSections();
+                this.drawAshokChakra();
+                this.drawFlagShadow();
+            }
+            
+            drawFlagSections() {
+                const sectionHeight = this.resolution / 3;
+                
+                for (let y = 0; y < this.resolution; y += 1) {
+                    for (let x = 0; x < this.resolution; x += 1) {
+                        const p1 = this.particles[y][x];
+                        const p2 = this.particles[y][x + 1];
+                        const p3 = this.particles[y + 1] && this.particles[y + 1][x];
+                        const p4 = this.particles[y + 1] && this.particles[y + 1][x + 1];
+                        
+                        if (p2 && p3 && p4) {
+                            let baseColor;
+                            if (y < sectionHeight) {
+                                baseColor = [255, 153, 51]; // Saffron
+                            } else if (y < sectionHeight * 2) {
+                                baseColor = [255, 255, 255]; // White
+                            } else {
+                                baseColor = [19, 136, 8]; // Green
+                            }
+                            
+                            const normal = this.calculateNormal(p1, p2, p3, p4);
+                            const lightIntensity = Math.max(0.3, Math.min(1.0, normal));
+                            
+                            const variation = Math.sin(x * 0.5 + y * 0.3) * 8;
+                            
+                            const r = Math.floor(Math.max(0, Math.min(255, baseColor[0] * lightIntensity + variation)));
+                            const g = Math.floor(Math.max(0, Math.min(255, baseColor[1] * lightIntensity + variation)));
+                            const b = Math.floor(Math.max(0, Math.min(255, baseColor[2] * lightIntensity + variation)));
+                            
+                            this.ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                            
+                            this.ctx.beginPath();
+                            this.ctx.moveTo(p1.x, p1.y);
+                            this.ctx.lineTo(p2.x, p2.y);
+                            this.ctx.lineTo(p4.x, p4.y);
+                            this.ctx.lineTo(p3.x, p3.y);
+                            this.ctx.closePath();
+                            this.ctx.fill();
+                        }
+                    }
+                }
+            }
+            
+            calculateNormal(p1, p2, p3, p4) {
+                const v1x = p2.x - p1.x, v1y = p2.y - p1.y;
+                const v2x = p3.x - p1.x, v2y = p3.y - p1.y;
+                const v3x = p4.x - p2.x, v3y = p4.y - p2.y;
+                
+                const cross1 = v1x * v2y - v1y * v2x;
+                const cross2 = v2x * v3x - v2y * v3y;
+                
+                const avgCross = (Math.abs(cross1) + Math.abs(cross2)) / 2;
+                return avgCross / 8000 + 0.4;
+            }
+            
+            drawAshokChakra() {
+                const centerY = Math.floor(this.resolution / 2);
+                const centerX = Math.floor(this.resolution / 2);
+                
+                if (this.particles[centerY] && this.particles[centerY][centerX]) {
+                    const center = this.particles[centerY][centerX];
+                    const radius = 28;
+                    const spokes = 24;
+                    
+                    this.ctx.save();
+                    this.ctx.translate(center.x, center.y);
+                    
+                    this.ctx.strokeStyle = '#000080';
+                    this.ctx.lineWidth = 3;
+                    this.ctx.beginPath();
+                    this.ctx.arc(0, 0, radius, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                    
+                    this.ctx.beginPath();
+                    this.ctx.arc(0, 0, radius - 8, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                    
+                    this.ctx.lineWidth = 2;
+                    for (let i = 0; i < spokes; i++) {
+                        const angle = (i / spokes) * Math.PI * 2;
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(Math.cos(angle) * 8, Math.sin(angle) * 8);
+                        this.ctx.lineTo(Math.cos(angle) * (radius - 8), Math.sin(angle) * (radius - 8));
+                        this.ctx.stroke();
+                    }
+                    
+                    this.ctx.fillStyle = '#000080';
+                    this.ctx.beginPath();
+                    this.ctx.arc(0, 0, 5, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    this.ctx.restore();
+                }
+            }
+            
+            drawFlagShadow() {
+                this.ctx.save();
+                this.ctx.globalAlpha = 0.08;
+                this.ctx.fillStyle = '#000000';
+                
+                const shadowOffset = 6;
+                
+                for (let y = 0; y < this.resolution; y += 2) {
+                    for (let x = 0; x < this.resolution; x += 2) {
+                        const p1 = this.particles[y][x];
+                        const p2 = this.particles[y][x + 2];
+                        const p3 = this.particles[y + 2] && this.particles[y + 2][x];
+                        const p4 = this.particles[y + 2] && this.particles[y + 2][x + 2];
+                        
+                        if (p2 && p3 && p4) {
+                            this.ctx.beginPath();
+                            this.ctx.moveTo(p1.x + shadowOffset, p1.y + shadowOffset);
+                            this.ctx.lineTo(p2.x + shadowOffset, p2.y + shadowOffset);
+                            this.ctx.lineTo(p4.x + shadowOffset, p4.y + shadowOffset);
+                            this.ctx.lineTo(p3.x + shadowOffset, p3.y + shadowOffset);
+                            this.ctx.closePath();
+                            this.ctx.fill();
+                        }
+                    }
+                }
+                
+                this.ctx.restore();
+            }
+            
+            animate() {
+                this.simulate();
+                this.render();
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+        
+        window.addEventListener('load', () => {
+            new FlagSimulationLimitedWind('flagCanvas');
+        });
+    </script>
+</body>
+</html>
